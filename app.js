@@ -47,7 +47,14 @@ const shared = () => online && ready && !failed;
 
 const active = l => CHALLENGES.filter(c => !off.includes(c.id) && (!l || c.level === l));
 const level = () => LEVELS.find(l => l.id === S.lv);
-const rounds = c => c.rounds.concat(extra.filter(x => x.c === c.id && Array.isArray(x.o) && x.o.length > 1).map(x => ({ q: x.q, o: x.o.slice(0, 4), why: x.why })));
+const added = c => extra.filter(x => x.c === c.id && Array.isArray(x.o) && x.o.length > 1).map(x => ({ id: x.id, q: x.q, o: x.o.slice(0, 4), why: x.why }));
+const size = c => DRAW.reduce((a, b) => a + b, 0) + added(c).length;
+// سحب أسئلة المشارك: ما لم يره أولاً، ثم الأقل ظهوراً على هذا الجهاز، ثم عشوائياً. التوزيع بين درجات الصعوبة ثابت.
+function rounds(c) {
+  S.used ||= {}; const seen = me().r[c.id]?.seen || [];
+  const out = DRAW.flatMap((n, t) => c.bank.filter(q => q.tier === t).map(q => [seen.includes(q.id) ? 1 : 0, S.used[q.id] || 0, Math.random(), q]).sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]).slice(0, n).map(x => x[3]));
+  for (const q of out) S.used[q.id] = (S.used[q.id] || 0) + 1; return out.concat(added(c));
+}
 const got = (p, id) => p.r[id] ? num(p.r[id].s) : p.live?.id === id ? num(p.live.s) : 0;
 const sum = (p, l) => active(l).reduce((t, c) => t + got(p, c.id), 0);
 function board(l) {
@@ -71,8 +78,8 @@ function decode(t) {
 function live() {
   const ol = $('#live'), b = board().slice(0, 50), tops = new Map($$('li[data-id]', ol).map(e => [e.dataset.id, [e, e.offsetTop]]));
   $('#livenote').textContent = b.length ? `الدرجة من ${active().length * 100} في كل المستويات` : 'اكتب اسمك وابدأ، وستكون أول من يظهر هنا.';
-  const els = b.map(p => { let e = tops.get(p.id)?.[0]; if (!e) { e = document.createElement('li'); e.dataset.id = p.id; e.innerHTML = '<b class="num"></b><span></span><b class="num"></b>'; }
-    const [r, n, t] = e.children; r.textContent = p.rank; n.textContent = p.name || 'مشارك'; n.title = p.name; e.classList.toggle('me', p.me);
+  const els = b.map(p => { let e = tops.get(p.id)?.[0]; if (!e) { e = document.createElement('li'); e.dataset.id = p.id; e.innerHTML = '<b class="num"></b><span></span><b class="num"></b><button class="del" type="button">×</button>'; }
+    const [r, n, t, x] = e.children; x.hidden = !S.host; x.dataset.rm = p.id; x.setAttribute('aria-label', 'احذف ' + (p.name || 'المشارك')); r.textContent = p.rank; n.textContent = p.name || 'مشارك'; n.title = p.name; e.classList.toggle('me', p.me);
     if (t.textContent !== String(p.t)) { const from = +t.textContent || 0; t.textContent = p.t; if (tops.has(p.id)) { count(t, from, p.t); if (!calm) e.animate([{ boxShadow: '0 0 0 2px #1fe0e6, 0 0 30px #1fe0e6' }, { boxShadow: '0 0 0 0 transparent' }], 1200); } } return e; });
   ol.replaceChildren(...els);
   if (!calm) for (const e of els) { const o = tops.get(e.dataset.id); if (!o) e.animate([{ opacity: 0, transform: 'translateX(40px)', filter: 'blur(8px)' }, { opacity: 1, transform: 'none', filter: 'blur(0)' }], { duration: 500, easing: 'ease-out' }); else if (o[1] !== e.offsetTop) e.animate([{ transform: `translateY(${o[1] - e.offsetTop}px)` }, { transform: 'none' }], { duration: 600, easing: 'ease-in-out' }); }
@@ -100,7 +107,7 @@ const ring = (v, id = '') => `<div class="ring"><svg viewBox="0 0 200 200" aria-
 
 /* ---------- الواجهات ---------- */
 const tabs = () => `<div class="tabs" role="group" aria-label="المستوى">${LEVELS.map(l => `<button type="button" data-lv="${l.id}" aria-pressed="${l.id === S.lv}">${l.name}</button>`).join('')}</div>`;
-const card = c => { const r = me().r[c.id]; return `<a class="card ${c.level}" href="#play-${c.id}">${icon(c.icon)}<h3>${c.name}</h3><p>${c.desc}</p><b>${r ? `درجتك ${num(r.b)} من 100` : `${rounds(c).length} أسئلة`}</b></a>`; };
+const card = c => { const r = me().r[c.id]; return `<a class="card ${c.level}" href="#play-${c.id}">${icon(c.icon)}<h3>${c.name}</h3><p>${c.desc}</p><b>${r ? `درجتك ${num(r.b)} من 100` : `${size(c)} أسئلة`}</b></a>`; };
 const title = (h, p) => `<div class="head"><div><h1>${h}</h1><p>${p}</p></div>${tabs()}</div>`;
 const go = c => c ? '#play-' + c.id : '#certificate';
 const todo = () => active(S.lv).find(c => !me().r[c.id]);
@@ -120,7 +127,7 @@ const VIEWS = {
     : `${title('الشهادة الرقمية', 'احصل على 60 درجة أو أكثر في كل تحديات المستوى.')}<div class="clay pad">${active(S.lv).map(c => { const r = me().r[c.id]; return `<div class="item"><span><b>${c.name}</b><br><span class="note">${r ? `أفضل درجة ${num(r.b)}` : 'لم يبدأ بعد'}</span></span>${num(r?.b) >= 60 ? '<b>مكتمل</b>' : `<a class="btn sm" href="${go(c)}">${r ? 'حاول مجدداً' : 'ابدأ'}</a>`}</div>`; }).join('')}</div>`,
   admin: () => false ? '<div class="clay pad stack"><h1>لوحة التحكم الإدارية</h1><p>هذه الصفحة لمالك المنصة ومحرريها فقط.</p></div>' : `<div class="stack"><div><h1>لوحة التحكم الإدارية</h1><p>${online ? 'التغييرات تصل إلى جميع المشاركين.' : 'الوضع المحلي: البيانات على هذا الجهاز فقط.'}</p></div><section class="clay pad stats" id="astats"></section>
     <form class="clay pad stack" id="phone"><h2>أضف نتيجة من هاتف</h2><p>إذا ظهر للمشارك رمز نتيجة في نهاية التحدي، فاكتبه هنا مع اسمه.</p><div class="cols"><label>اسم المشارك<input id="hn" maxlength="40" required></label><label>رمز النتيجة<input id="hc" inputmode="numeric" dir="ltr" maxlength="15" required></label></div><button class="btn">أضف إلى القائمة</button></form>
-    <section class="clay pad"><div class="head"><h2>المشاركون</h2><label>ابحث بالاسم<input id="aq" type="search" value="${esc(query)}"></label></div><div id="apeople"></div></section>
+    <section class="clay pad"><div class="head"><h2>المشاركون</h2><label>ابحث بالاسم<input id="aq" type="search" value="${esc(query)}"></label></div><div id="apeople"></div><br><button type="button" class="btn sm white" id="wipe">احذف جميع المشاركين</button></section>
     <div class="cols"><section class="clay pad"><h2>التحديات الظاهرة</h2><div id="atog"></div></section><section class="clay pad"><h2>الأسئلة الأصعب</h2><p class="note">نسبة من لم يختر الإجابة الأصح في المحاولة الأولى.</p><div id="amiss"></div></section></div>
     <div class="cols"><form id="aform" class="clay pad stack"><h2>أضف سؤالاً</h2><label>التحدي<select id="qc">${CHALLENGES.map(c => `<option value="${c.id}">${LEVELS.find(l => l.id === c.level).name}: ${c.name}</option>`).join('')}</select></label><label>نص السؤال<textarea id="qq" rows="2" maxlength="300" required></textarea></label>
       ${['الإجابة الأصح (20 درجة)', 'إجابة قريبة (12 درجة)', 'إجابة ضعيفة (6 درجات)', 'الإجابة الأبعد (درجتان)'].map((t, i) => `<label>${t}<input id="q${i}" maxlength="160" required></label>`).join('')}<label>الشرح بعد الإجابة<textarea id="qw" rows="2" maxlength="500" required></textarea></label><button class="btn">أضف السؤال</button></form><section class="clay pad"><h2>الأسئلة المضافة</h2><div id="aqs"></div></section></div></div>`
@@ -129,7 +136,8 @@ function fillAdmin() {
   if (!$('#astats')) return; const b = board(), ps = b.flatMap(p => active().filter(c => p.r[c.id]).map(c => p.r[c.id].s));
   $('#astats').innerHTML = [[b.length, 'عدد المشاركين'], [ps.length, 'التحديات المكتملة'], [ps.length ? Math.round(ps.reduce((x, y) => x + y, 0) / ps.length) : '—', 'متوسط الدرجات من 100']].map(([n, t]) => `<div><b class="num">${n}</b>${t}</div>`).join('');
   $('#atog').innerHTML = CHALLENGES.map(c => `<div class="item"><span>${c.name}<br><span class="note">${LEVELS.find(l => l.id === c.level).name}</span></span><button class="btn sm ${off.includes(c.id) ? '' : 'white'}" data-tog="${c.id}" aria-label="${off.includes(c.id) ? 'أظهر' : 'أخفِ'} ${c.name}">${off.includes(c.id) ? 'أظهر' : 'أخفِ'}</button></div>`).join('');
-  const miss = []; for (const c of CHALLENGES) c.rounds.forEach((q, i) => { const v = b.map(p => p.r[c.id]?.g?.[i]).filter(x => x >= 0); const w = v.filter(x => x > 0).length; if (w) miss.push([Math.round(100 * w / v.length), q.q]); });
+  const by = {}, miss = []; for (const p of b) for (const c of CHALLENGES) { const x = p.r[c.id]; x?.k?.forEach((id, i) => { (by[id] ||= []).push(x.g[i]); }); }
+  for (const c of CHALLENGES) for (const q of [...c.bank, ...added(c)]) { const v = by[q.id]; if (v) { const w = v.filter(x => x > 0).length; if (w) miss.push([Math.round(100 * w / v.length), esc(q.q)]); } }
   $('#amiss').innerHTML = miss.sort((x, y) => y[0] - x[0]).slice(0, 5).map(m => `<div class="item"><span>${m[1]}</span><b class="num">${m[0]}%</b></div>`).join('') || '<p>لا توجد بيانات كافية بعد.</p>';
   const f = b.filter(p => p.name.includes(query.trim()));
   $('#apeople').innerHTML = f.slice(0, 200).map(p => `<div class="item"><span><b>${esc(p.name) || 'مشارك'}</b><br><span class="note">${p.t} درجة في ${p.k} تحديات</span></span><button class="btn sm white" data-del="${esc(p.id)}">احذف</button></div>`).join('') || `<p>${b.length ? 'لا يوجد مشارك بهذا الاسم.' : 'لم يشارك أحد بعد.'}</p>`;
@@ -138,7 +146,7 @@ function fillAdmin() {
 
 /* ---------- الاختبار ---------- */
 const mix = n => { const o = [...Array(n).keys()]; for (let i = n - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [o[i], o[j]] = [o[j], o[i]]; } return o; };
-function begin(c) { S.lv = c.level; keep(); const r = me().r[c.id]; game = { id: c.id, list: rounds(c).map(q => ({ ...q, ord: mix(q.o.length) })), i: 0, g: [], pick: null, done: false, first: !r || !!r.old }; }
+function begin(c) { S.lv = c.level; const r = me().r[c.id]; game = { id: c.id, list: rounds(c).map(q => ({ ...q, ord: mix(q.o.length) })), i: 0, g: [], pick: null, done: false, first: !r || !!r.old }; keep(); }
 const mark = () => num(100 * game.g.reduce((t, k) => t + GRADES[k], 0) / (20 * game.list.length));
 function gate(c) { return `<form class="clay pad stack in" id="gate"><div class="ask" style="margin:0"><div><h1>ما اسمك؟</h1><p>سيظهر اسمك ودرجتك في قائمة المشاركين. يمكنك استخدام اسم مستعار.</p></div></div><label>الاسم<input id="pname" maxlength="40" autocomplete="nickname" value="${esc(me().name)}" required></label><div class="row"><button class="btn">ابدأ «${c.name}»</button></div></form>`; }
 function play(c) {
@@ -151,7 +159,7 @@ function play(c) {
   const q = game.list[game.i], a = game.pick !== null;
   return `<section class="clay pad"><div class="meta"><span>${esc(me().name)}، ${c.name}</span><span>السؤال ${game.i + 1} من ${n}</span></div><div class="bar" role="progressbar" aria-label="التقدم" aria-valuemin="0" aria-valuemax="${n}" aria-valuenow="${game.g.length}"><i style="width:${100 * game.g.length / n}%"></i></div>
     <div class="ask"><h1 tabindex="-1">${esc(q.q)}</h1></div>
-    <div class="opts ${a ? '' : 'in'}">${q.ord.map(k => `<button class="opt ${a ? 'g' + k : ''} ${a && k === game.pick ? 'mine' : ''}" data-o="${k}" ${a ? 'disabled' : ''}><bdi>${esc(q.o[k])}</bdi>${a ? `<em aria-label="${GRADES[k]} درجة${k === game.pick ? '، اختيارك' : ''}">${GRADES[k]}</em>` : ''}</button>`).join('')}</div>
+    ${q.code ? `<pre class="snip" dir="ltr" tabindex="0" aria-label="مقطع من السجل أو الشفرة">${esc(q.code)}</pre>` : ''}<div class="opts ${a ? '' : 'in'}">${q.ord.map(k => `<button class="opt ${a ? 'g' + k : ''} ${a && k === game.pick ? 'mine' : ''}" data-o="${k}" ${a ? 'disabled' : ''}><bdi>${esc(q.o[k])}</bdi>${a ? `<em aria-label="${GRADES[k]} درجة${k === game.pick ? '، اختيارك' : ''}">${GRADES[k]}</em>` : ''}</button>`).join('')}</div>
     ${a ? `<div class="why" tabindex="-1" role="status"><h3>${['الإجابة الأصح', 'إجابة قريبة من الصواب', 'إجابة ضعيفة', 'بعيدة عن الصواب'][game.pick]}، حصلت على ${GRADES[game.pick]} من 20</h3><p>${esc(q.why)}</p><button class="btn" id="next">${game.i + 1 < n ? 'السؤال التالي' : 'اعرض درجتي'}</button></div>` : ''}</section>`;
 }
 function answer(k) {
@@ -159,7 +167,7 @@ function answer(k) {
   if (game.first) { const p = S.players[S.cur]; p.live = { id: game.id, s: mark() }; if (p.r[game.id]?.old) delete p.r[game.id]; p.at = Date.now(); if (game.g.length < game.list.length) save(); }
   if (game.g.length === game.list.length) record(); draw('.why'); const el = $('.opt.mine'); FX.plus(el, GRADES[k]); if (k < 2) FX.burst(el, k ? 14 : 30);
 }
-function record() { const s = game.score = mark(), p = S.players[S.cur], o = p.r[game.id]; p.r[game.id] = o && !game.first ? { ...o, b: Math.max(o.b, s), n: (o.n || 1) + 1 } : { s, b: s, g: game.g, n: 1 }; p.live = null; p.at = Date.now(); save(); }
+function record() { const s = game.score = mark(), p = S.players[S.cur], o = p.r[game.id]; const ids = game.list.map(q => q.id), seen = [...new Set([...(o?.seen || []), ...ids])]; p.r[game.id] = o && !game.first ? { ...o, b: Math.max(o.b, s), n: (o.n || 1) + 1, seen } : { s, b: s, g: game.g, k: ids, n: 1, seen }; p.live = null; p.at = Date.now(); save(); }
 function next() { if (game.g.length < game.list.length) { game.i++; game.pick = null; return draw('.ask h1'); } game.done = true; draw('#total'); count($('#total'), 0, game.score); if (!calm) $('.arc').animate([{ strokeDasharray: '0 100' }, { strokeDasharray: game.score + ' 100' }], { duration: 1100, easing: 'cubic-bezier(.2,.8,.2,1)' }); if (game.score >= 60) FX.burst($('.ring'), 70, 380); }
 
 /* ---------- الشهادة ---------- */
@@ -187,7 +195,7 @@ async function download() {
 /* ---------- التنقل ---------- */
 const route = () => location.hash.slice(1) || 'home';
 function draw(focus) {
-  const h = route(); if (h === 'admin' && !S.host) { S.host = true; keep(); status(); } const id = h.startsWith('play-') ? h.slice(5) : null, c = id && active().find(x => x.id === id);
+  const h = route(); if (h === 'admin' && !S.host) { S.host = true; keep(); status(); live(); } const id = h.startsWith('play-') ? h.slice(5) : null, c = id && active().find(x => x.id === id);
   if (c && game?.id !== id && asked && S.players[S.cur]) begin(c);
   main.innerHTML = c ? (game?.id === id ? play(c) : gate(c)) : (Object.hasOwn(VIEWS, h) ? VIEWS[h] : id ? VIEWS.challenges : VIEWS.home)();
   $$('nav a').forEach(a => a.hash.slice(1) === (c ? 'challenges' : h) ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
@@ -202,12 +210,13 @@ async function act(fn, ok) { try { await fn(); toast(ok); } catch { toast('تع�
 async function drop(id) {
   const [d, k] = id.split('/'), mine = d === (uid || 'me');
   if (online) { const src = mine ? { ...(docs.find(x => x.id === d)?.players), ...S.players } : { ...docs.find(x => x.id === d)?.players }; delete src[k]; const ref = db.doc('scores/' + d); if (Object.keys(src).length) await ref.set({ players: JSON.parse(JSON.stringify(src)) }); else { await ref.delete(); if (mine) exists = false; } }
-  if (mine) { delete S.players[k]; S.dirty = S.dirty.filter(x => x !== k); if (S.cur === k) { S.cur = null; asked = false; game = null; } keep(); } live(); fillAdmin();
+  if (mine) { delete S.players[k]; S.dirty = S.dirty.filter(x => x !== k); if (S.cur === k) { S.cur = null; asked = false; game = null; } keep(); } live(); if (route() === 'admin') fillAdmin(); else draw();
 }
 addEventListener('hashchange', () => { if (game && route() !== 'play-' + game.id) game = null; $('#nav').classList.remove('open'); $('#menu').setAttribute('aria-expanded', 'false'); draw(); main.focus({ preventScroll: true }); scrollTo(0, 0); });
 $('#menu').onclick = e => e.target.setAttribute('aria-expanded', $('#nav').classList.toggle('open'));
 $('#skip').onclick = e => { e.preventDefault(); main.focus(); };
 
+$('#live').addEventListener('click', e => { const id = e.target.closest('[data-rm]')?.dataset.rm; if (id) ask(`حذف «${board().find(p => p.id === id)?.name || 'المشارك'}»؟`, 'ستُحذف كل درجاته، ولا يمكن التراجع عن ذلك.', () => act(() => drop(id), 'حُذف المشارك.')); });
 main.addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return; const d = b.dataset;
   if (d.o !== undefined) answer(+d.o);
@@ -216,6 +225,7 @@ main.addEventListener('click', e => {
   else if (b.id === 'other') { S.cur = null; asked = false; game = null; keep(); if (route() === 'home') draw(); else location.hash = 'home'; }
   else if (b.id === 'dl') download();
   else if (d.tog) { const n = off.includes(d.tog) ? off.filter(x => x !== d.tog) : [...off, d.tog]; if (LEVELS.some(l => CHALLENGES.every(c => c.level !== l.id || n.includes(c.id)))) return toast('يجب أن يبقى تحدٍّ واحد ظاهراً في كل مستوى.'); act(async () => { if (online) await db.doc('config/main').set({ off: n }); else { S.off = n; keep(); } off = n; live(); fillAdmin(); }, 'حُفظ التغيير.'); }
+  else if (b.id === 'wipe') { const n = board().length; if (!n) return toast('لا يوجد مشاركون.'); ask('حذف جميع المشاركين؟', `سيُحذف ${n} من القائمة مع درجاتهم، ولا يمكن التراجع عن ذلك.`, () => { S.players = {}; S.cur = null; S.dirty = []; S.certs = {}; asked = false; game = null; keep(); live(); fillAdmin(); toast('حُذف جميع المشاركين.'); }); }
   else if (d.del) ask('حذف المشارك؟', 'ستُحذف كل درجاته، ولا يمكن التراجع عن ذلك.', () => act(() => drop(d.del), 'حُذف المشارك.'));
   else if (d.delq) ask('حذف السؤال؟', 'لن يظهر في المحاولات القادمة.', () => act(async () => { if (online) await db.doc('questions/' + d.delq).delete(); else { extra = S.qs = S.qs.filter(x => x.id !== d.delq); keep(); } fillAdmin(); }, 'حُذف السؤال.'));
 });
