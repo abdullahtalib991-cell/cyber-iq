@@ -79,3 +79,4 @@ dialog.clay{position:fixed;color:var(--ink);background:#0c1226f2;padding:28px;ma
 .snip{margin:0 0 18px;padding:16px 18px;background:#050815d9;border:1px solid var(--line);border-radius:16px;font:14.5px/1.75 ui-monospace,Menlo,Consolas,monospace;color:#c9f7f9;white-space:pre;overflow-x:auto;text-align:left}
 #live li{grid-template-columns:26px minmax(0,1fr) auto auto}#live .num:nth-child(3){font-size:19px;color:#7ff3f6}#live li.me .num:nth-child(3){color:#fff}
 .del{border:0;background:#ffffff1f;border-radius:10px;width:36px;height:36px;font-size:21px;line-height:1;cursor:pointer}.del:hover{background:#ff4b8b;color:#22060f}
+@media(max-width:640px){.snip{font-size:12.5px;padding:14px;white-space:pre-wrap;overflow-wrap:anywhere}}
